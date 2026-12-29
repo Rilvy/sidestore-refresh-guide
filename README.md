@@ -1,0 +1,86 @@
+# SideStore Refresh Repair
+
+An error-driven troubleshooting runbook and installable agent skill for restoring SideStore refresh on modern iOS, with special coverage for iOS 26.4+ Remote Pairing.
+
+It routes each visible symptom to the matching branch instead of repeatedly reinstalling apps or revoking certificates. The arrows below are diagnostic layers, not an instruction to perform every step:
+
+```text
+expired SideStore / WDA
+  → certificate ownership (only when explicitly reported)
+  → pure Remote Pairing
+  → LocalDevVPN endpoint
+  → current dynamic _remotepairing._tcp port
+  → scoped app refresh
+  → WDA refresh (only when requested)
+```
+
+## Error labels covered
+
+- `WebDriverAgentRunner is no longer available`
+- `Operation Failed`
+- `The current pairing file is invalid or missing`
+- `.rppairing UDID not found`
+- `Pairing Required: No valid pairing file has been loaded`
+- `DeviceEndpointNotInitialized`
+- `Remote endpoint [device address] is configured, but TCP port poll failed`
+- stale or cached `RemotePair Port`
+- LocalDevVPN routing failures
+- SideStore certificate/private-key ownership warnings
+- Apple sign-in error `-80045`
+
+## The short version
+
+1. Identify which app expired. If SideStore still opens and only WDA expired, refresh only WDA. Use iLoader only to bootstrap an expired SideStore while preserving its data, team, and bundle identity.
+2. Enter the certificate branch only if SideStore explicitly reports that it lacks the matching private key.
+3. On iOS 26.4+, generate a **pure Remote Pairing / RPPairing** file for the current device only when SideStore reports a missing, invalid, or unusable pairing file. Do not reset working pairing merely to make it fresh, and do not fall back to Lockdown merely because it produces a larger file.
+4. When that branch is required, validate the replacement locally before resetting SideStore's stored pairing, then import it, set Remote Pairing as preferred, and verify that `rppairing` is active.
+5. Only if the pairing file is active and the endpoint TCP poll fails, discover `_remotepairing._tcp.local` in SideStore's Network Discovery and copy its **current SRV port** into Connection Config.
+6. Check the active VPN profile and verify that it resolves to the current device. Avoid transcribing addresses between devices. A connection check alone does not prove that refresh works.
+7. Refresh only the apps the user placed in scope. Use **Refresh All** only when every listed app is intended, then refresh WDA when WDA is in scope.
+
+The Remote Pairing port is dynamic. Read it from the active device.
+
+## Important safety rules
+
+- Never request, upload, inspect, or commit pairing files. They contain private cryptographic material; transfer them only between trusted local tools.
+- Never publish a UDID, HostID, Wi-Fi MAC, Apple ID, password, verification code, certificate private key, `.p12`, or provisioning profile.
+- Never revoke certificates in bulk. Revocation is irreversible and can disable other signed apps.
+- Never delete SideStore, WDA, or their data as a routine troubleshooting step.
+- Stop before resetting iPhone trust or network settings unless the user explicitly authorizes that exact action.
+- The separate **Wireless Pairing / Advertising server** page is not Network Discovery; its temporary port is not the iPhone Remote Pairing service port.
+
+These privacy rules are hard stops: user approval does not make raw pairing material, private keys, passwords, codes, or unredacted identifiers safe to publish. The bundled skill also instructs an agent to avoid expanding a narrow refresh failure into destructive account or device changes.
+
+## Repository layout
+
+```text
+SKILL.md                  Agent workflow and safety boundaries
+agents/openai.yaml        Skill display metadata
+references/error-map.md   Exact error-to-action table and primary sources
+```
+
+## Offline review
+
+Run `python3 -B -m unittest -v` to check relative references, versioned safety guidance, explicit invocation and the error table. These checks perform no signing, installation or device operation. Treat the supplied error labels as synthetic inputs. The agent workflow is optional and configured for explicit invocation. Review it before installation.
+
+## 中文速览
+
+这个仓库将 SideStore 刷新失败分为四层：证书所有权、Remote Pairing、VPN 路由、动态端口，每出现一个新错误只处理对应的一层。
+
+常见漏项是当 `rppairing` 已经生效，却出现 `TCP port poll failed` 时，前往 SideStore 的 **Network Discovery** 查找 `_remotepairing._tcp.local` 当前端口，再写入 **Connection Config**。这个端口会变化，不能长期固定为 `49152`。
+
+## Evidence and scope
+
+Earlier project notes report testing Remote Pairing and port discovery on iOS 26. This edition received offline checks only. Menu labels and VPN routes can vary by release. Check the settings shown on the device before editing them.
+
+Primary material is linked in [`references/error-map.md`](references/error-map.md), including SideStore's official docs and the separate GitHub issues that document pure Remote Pairing, LocalDevVPN routing, and stale-port rediscovery.
+
+This project is not affiliated with Apple, SideStore, iLoader, LocalDevVPN, or `idevice_pair`.
+
+## Credits
+
+Maintained by Rilvy. The project combines hands-on issue reports and a conditional troubleshooting flow. AI assistance covered drafting, review, privacy cleanup and structural tests. Upstream software, protocols and documentation belong to their respective authors. The guide ships no application binary or pairing tool. Next work should repeat the branches on documented builds with sanitized outcomes.
+
+## License
+
+MIT. See [original notice](LICENSE).
